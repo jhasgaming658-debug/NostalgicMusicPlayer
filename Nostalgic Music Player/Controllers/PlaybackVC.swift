@@ -23,7 +23,6 @@ class PlaybackVC: PrototypeVC {
     @IBOutlet weak var lyricsView: UIVisualEffectView!
     @IBOutlet weak var lyricsTextView: UITextView!
     
-    let appDelegate = UIApplication.shared.delegate as! AppDelegate
     var tabVC: CustomTabBarVC!
     var duration: Double!
     var timer: Timer!
@@ -46,6 +45,7 @@ class PlaybackVC: PrototypeVC {
 
         songProgressSlider.setThumbImage(resizedImage, for: .normal)
         
+        NotificationCenter.default.addObserver(self, selector: #selector(updateUI), name: Player.didChange, object: nil)
         updateUI()
     }
     
@@ -58,7 +58,7 @@ class PlaybackVC: PrototypeVC {
         generateHapticFeedback()
         
         if let customAlert = UIStoryboard(name: "Main", bundle: .main).instantiateViewController(withIdentifier: "CustomAlert") as? CustomAlert {
-            customAlert.songItem = appDelegate.activeItem!.convertToSongItem()
+            customAlert.songItem = Player.shared.item!.convertToSongItem()
             self.present(customAlert, animated: false)
         }
     }
@@ -66,25 +66,9 @@ class PlaybackVC: PrototypeVC {
     override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
             if motion == .motionShake {
                 Haptico.shared().generate(.success)
-                if appDelegate.activeAlbum.0.isEmpty {
-                    tabVC.songsVC.shuffle()
-                    updateUI()
-                } else {
-                    self.shuffle()
-                    updateUI()
-                }
+                Player.shared.shuffle()
             }
         }
-    
-    func shuffle() {
-        let selectedSection = Int.random(in: 0 ... sectionAmmount() - 1)
-        let selectedRow = Int.random(in: 0 ... songAmmount(in: selectedSection) - 1)
-        
-        appDelegate.activeAlbum.1.0 = selectedRow
-        appDelegate.activeAlbum.1.1 = selectedSection
-        
-        playSong()
-    }
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
@@ -92,20 +76,27 @@ class PlaybackVC: PrototypeVC {
         startTimer()
     }
     
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        timer?.invalidate()
+    }
+    
     func startTimer() {
-        timer = Timer.scheduledTimer(withTimeInterval: 1/60, repeats: true) { t in
-            self.songProgressSlider.value = Float(self.appDelegate.audioPlayer.currentTime)
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.songProgressSlider.value = Float(Player.shared.currentTime)
             self.updateProgress()
         }
     }
     
     func updateProgress() {
-        self.songProgressLabel.text = getDuration(value: self.appDelegate.audioPlayer.currentTime)
-        self.durationLabel.text = getDuration(value: self.duration - self.appDelegate.audioPlayer.currentTime)
+        self.songProgressLabel.text = getDuration(value: Player.shared.currentTime)
+        self.durationLabel.text = getDuration(value: self.duration - Player.shared.currentTime)
     }
     
-    func updateUI() {
-        let item = appDelegate.activeItem!
+    @objc func updateUI() {
+        guard let item = Player.shared.item else { return }
         checkPlayButton()
         lyricsTextView.text = item.lyrics ?? ""
         songTitleLabel.text = item.title ?? ""
@@ -113,15 +104,15 @@ class PlaybackVC: PrototypeVC {
         artistLabel.text = item.artist ?? ""
         durationLabel.text = item.convertToSongItem().getDuration()
         albumCoverView.image = item.artwork?.image(at: CGSize(width: 500, height: 500))
-        songProgressSlider.value = Float(appDelegate.audioPlayer.currentTime)
-        songProgressLabel.text = getDuration(value: appDelegate.audioPlayer.currentTime)
+        songProgressSlider.value = Float(Player.shared.currentTime)
+        songProgressLabel.text = getDuration(value: Player.shared.currentTime)
         duration = item.playbackDuration
-        durationLabel.text = getDuration(value: duration - appDelegate.audioPlayer.currentTime)
+        durationLabel.text = getDuration(value: duration - Player.shared.currentTime)
         songProgressSlider.maximumValue = Float(duration)
     }
     
     func checkPlayButton() {
-        if appDelegate.audioPlayer.isPlaying {
+        if Player.shared.isPlaying {
             playButtonImageView.image = UIImage(named: "pause")!
         } else {
             playButtonImageView.image = UIImage(named: "play")!
@@ -130,38 +121,22 @@ class PlaybackVC: PrototypeVC {
     
     @IBAction func playButtonPressed(_ sender: Any) {
         generateHapticFeedback()
-        if appDelegate.audioPlayer.isPlaying {
-            appDelegate.audioPlayer.pause()
-        } else {
-            appDelegate.audioPlayer.play()
-        }
+        Player.shared.toggle()
         
         checkPlayButton()
     }
     
     @IBAction func nextButtonPressed(_ sender: Any) {
         generateHapticFeedback()
-        if appDelegate.activeAlbum.0.isEmpty {
-            tabVC.songsVC.selectNextSong()
-            updateUI()
-        } else {
-            selectNextSong()
-            updateUI()
-        }
+        Player.shared.next()
     }
     
     @IBAction func previousButtonPressed(_ sender: Any) {
         generateHapticFeedback()
-        if appDelegate.audioPlayer.currentTime > 1 {
-            appDelegate.audioPlayer.currentTime = 0
+        if Player.shared.currentTime > 1 {
+            Player.shared.currentTime = 0
         } else {
-            if appDelegate.activeAlbum.0.isEmpty {
-                tabVC.songsVC.selectPreviousSong()
-                updateUI()
-            } else {
-                selectPreviousSong()
-                updateUI()
-            }
+            Player.shared.previous()
         }
     }
     
@@ -170,79 +145,13 @@ class PlaybackVC: PrototypeVC {
             if slider.isTracking {
                 if timer.isValid { timer.invalidate() }
                 
-                appDelegate.audioPlayer.currentTime = TimeInterval(slider.value)
+                Player.shared.currentTime = TimeInterval(slider.value)
                 updateProgress()
             } else {
-                appDelegate.audioPlayer.currentTime = TimeInterval(slider.value)
+                Player.shared.currentTime = TimeInterval(slider.value)
                 startTimer()
             }
         }
-    }
-    
-    func songAmmount(in section: Int) -> Int {
-        return appDelegate.activeAlbum.0[section].count
-    }
-    
-    func sectionAmmount() -> Int {
-        return appDelegate.activeAlbum.0.count
-    }
-    
-    func selectNextSong() {
-        var selectedSection = appDelegate.activeAlbum.1.1
-        var selectedRow = appDelegate.activeAlbum.1.0
-        
-        if selectedRow == songAmmount(in: selectedSection) - 1 {
-            selectedRow = 0
-            
-            if selectedSection == sectionAmmount() - 1 {
-                selectedSection = 0
-            } else {
-                selectedSection = selectedSection + 1
-            }
-        } else {
-            selectedRow = selectedRow + 1
-        }
-        
-        appDelegate.activeAlbum.1.0 = selectedRow
-        appDelegate.activeAlbum.1.1 = selectedSection
-        
-        playSong()
-    }
-    
-    func selectPreviousSong() {
-        var selectedSection = appDelegate.activeAlbum.1.1
-        var selectedRow = appDelegate.activeAlbum.1.0
-        
-        if selectedSection == 0 {
-            if selectedRow == 0 {
-                selectedSection = sectionAmmount() - 1
-                selectedRow = songAmmount(in: selectedSection) - 1
-            } else {
-                selectedRow = selectedRow - 1
-            }
-        } else {
-            if selectedRow == 0 {
-                selectedSection = selectedSection - 1
-                selectedRow = songAmmount(in: selectedSection) - 1
-            } else {
-                selectedRow = selectedRow - 1
-            }
-        }
-        
-        appDelegate.activeAlbum.1.0 = selectedRow
-        appDelegate.activeAlbum.1.1 = selectedSection
-        
-        playSong()
-    }
-    
-    func playSong() {
-        generateHapticFeedback()
-        appDelegate.activeItem = appDelegate.activeAlbum.0[appDelegate.activeAlbum.1.1][appDelegate.activeAlbum.1.0]
-        appDelegate.audioPlayer?.stop()
-        appDelegate.audioPlayer = try! AVAudioPlayer(contentsOf: appDelegate.activeItem.assetURL!)
-        appDelegate.audioPlayer.prepareToPlay()
-        appDelegate.audioPlayer.numberOfLoops = -1
-        appDelegate.audioPlayer.play()
     }
     
 }

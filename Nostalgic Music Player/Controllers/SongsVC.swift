@@ -56,7 +56,12 @@ class SongsVC: PrototypeVC {
         checkNowPlayingButton()
     }
     
-    func displayMediaLibraryError() {}
+    func displayMediaLibraryError() {
+        DispatchQueue.main.async {
+            self.activityIndicator.stopAnimating()
+            self.showAlert("Allow Media & Apple Music access in Settings, then reopen the app.")
+        }
+    }
     
     func resetData() {
         self.albumArtists.removeAll()
@@ -80,7 +85,7 @@ class SongsVC: PrototypeVC {
     }
     
     func checkNowPlayingButton() {
-        if appDelegate.activeItem != nil {
+        if Player.shared.item != nil {
             nowPlayingStackView.isHidden = false
             nowPlayingButton.isEnabled = true
         } else {
@@ -89,82 +94,6 @@ class SongsVC: PrototypeVC {
         }
     }
     
-    func shuffle() {
-        selectedSection = Int.random(in: 0 ... sectionAmmount() - 1)
-        selectedRow = Int.random(in: 0 ... songAmmount(in: selectedSection) - 1)
-        
-        appDelegate.activeItem = songs[selectedSection].values.first![selectedRow]
-        appDelegate.audioPlayer = try! AVAudioPlayer(contentsOf: appDelegate.activeItem.assetURL!)
-        appDelegate.audioPlayer.prepareToPlay()
-        appDelegate.audioPlayer.numberOfLoops = -1
-        appDelegate.audioPlayer.stop()
-        appDelegate.audioPlayer.play()
-        checkNowPlayingButton()
-    }
-    
-    func songAmmount(in section: Int) -> Int {
-        return songs[section].values.first!.count
-    }
-    
-    func sectionAmmount() -> Int {
-        return songs.count
-    }
-    
-    func selectNextSong() {
-        switch tabNumber {
-        case 3:
-            if selectedRow == songAmmount(in: selectedSection) - 1 {
-                selectedRow = 0
-                
-                if selectedSection == sectionAmmount() - 1 {
-                    selectedSection = 0
-                } else {
-                    selectedSection = selectedSection + 1
-                }
-            } else {
-                selectedRow = selectedRow + 1
-            }
-            
-            appDelegate.activeItem = songs[selectedSection].values.first![selectedRow]
-            appDelegate.audioPlayer.stop()
-            appDelegate.audioPlayer = try! AVAudioPlayer(contentsOf: appDelegate.activeItem.assetURL!)
-            appDelegate.audioPlayer.prepareToPlay()
-            appDelegate.audioPlayer.numberOfLoops = -1
-            appDelegate.audioPlayer.play()
-        default:
-            break
-        }
-    }
-    
-    func selectPreviousSong() {
-        switch tabNumber {
-        case 3:
-            if selectedSection == 0 {
-                if selectedRow == 0 {
-                    selectedSection = sectionAmmount() - 1
-                    selectedRow = songAmmount(in: selectedSection) - 1
-                } else {
-                    selectedRow = selectedRow - 1
-                }
-            } else {
-                if selectedRow == 0 {
-                    selectedSection = selectedSection - 1
-                    selectedRow = songAmmount(in: selectedSection) - 1
-                } else {
-                    selectedRow = selectedRow - 1
-                }
-            }
-            
-            appDelegate.activeItem = songs[selectedSection].values.first![selectedRow]
-            appDelegate.audioPlayer.stop()
-            appDelegate.audioPlayer = try! AVAudioPlayer(contentsOf: appDelegate.activeItem.assetURL!)
-            appDelegate.audioPlayer.prepareToPlay()
-            appDelegate.audioPlayer.numberOfLoops = -1
-            appDelegate.audioPlayer.play()
-        default:
-            break
-        }
-    }
 }
 
 extension SongsVC: UITableViewDelegate, UITableViewDataSource {
@@ -287,16 +216,10 @@ extension SongsVC: UITableViewDelegate, UITableViewDataSource {
             performSegue(withIdentifier: "to_AlbumInfoVC", sender: self)
         case 3:
             generateHapticFeedback()
-            appDelegate.activeItem = songs[selectedSection].values.first![selectedRow]
-            appDelegate.audioPlayer = try! AVAudioPlayer(contentsOf: appDelegate.activeItem.assetURL!)
-            appDelegate.audioPlayer.prepareToPlay()
-            appDelegate.audioPlayer.numberOfLoops = -1
-            appDelegate.audioPlayer.stop()
-            appDelegate.audioPlayer.play()
+            let queue = songs.flatMap { $0.values.first! }
+            let start = songs[..<indexPath.section].reduce(0) { $0 + $1.values.first!.count } + indexPath.row
+            Player.shared.play(queue, at: start)
             checkNowPlayingButton()
-            
-            appDelegate.activeAlbum = ([], (0,0))
-            
             tabVC.goToPlayback()
         default:
             break

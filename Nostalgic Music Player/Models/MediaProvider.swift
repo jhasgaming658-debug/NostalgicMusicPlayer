@@ -1,5 +1,67 @@
 import Foundation
 import MediaPlayer
+import AVFoundation
+
+extension MPMediaItem {
+    // Cloud-only and DRM tracks have no file that AVAudioPlayer can open
+    var isPlayableHere: Bool { assetURL != nil && !hasProtectedAsset }
+}
+
+private func indexLetter(_ text: String?) -> String {
+    guard let first = text?.first else { return "#" }
+    return String(first).uppercased()
+}
+
+private func playableCollections() -> [MPMediaItemCollection] {
+    return (MPMediaQuery.albums().collections ?? []).filter { $0.items.contains { $0.isPlayableHere } }
+}
+
+final class Player: NSObject, AVAudioPlayerDelegate {
+    static let shared = Player()
+    static let didChange = Notification.Name("PlayerDidChange")
+
+    private var queue = [MPMediaItem]()
+    private var index = 0
+    private var audio: AVAudioPlayer?
+
+    var item: MPMediaItem? { return queue.indices.contains(index) ? queue[index] : nil }
+    var isPlaying: Bool { return audio?.isPlaying ?? false }
+    var currentTime: TimeInterval {
+        get { return audio?.currentTime ?? 0 }
+        set { audio?.currentTime = newValue }
+    }
+
+    func play(_ items: [MPMediaItem], at start: Int) {
+        queue = items
+        jump(to: start)
+    }
+
+    func toggle() {
+        if isPlaying { audio?.pause() } else { audio?.play() }
+    }
+
+    func next() { jump(to: index + 1) }
+    func previous() { jump(to: index - 1) }
+    func shuffle() { jump(to: Int.random(in: 0 ..< max(queue.count, 1))) }
+
+    private func jump(to position: Int) {
+        guard !queue.isEmpty else { return }
+        index = (position + queue.count) % queue.count
+        audio?.stop()
+        if let url = item?.assetURL {
+            audio = try? AVAudioPlayer(contentsOf: url)
+        } else {
+            audio = nil
+        }
+        audio?.delegate = self
+        audio?.play()
+        NotificationCenter.default.post(name: Player.didChange, object: nil)
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        next()
+    }
+}
 
 struct SongItem {
     var songID: NSNumber
@@ -135,12 +197,12 @@ class MediaProvider {
     
     func getSongs() -> [[String : [MPMediaItem]]] {
         var group = [[String : [MPMediaItem]]]()
-        let songs: [MPMediaItem] = MPMediaQuery.songs().items ?? []
+        let songs: [MPMediaItem] = (MPMediaQuery.songs().items ?? []).filter { $0.isPlayableHere }
         
         var firstLetters: [String] = []
         
         for song in songs {
-            let firstLetter = "\((song.title ?? "").first!)".uppercased()
+            let firstLetter = indexLetter(song.title)
             
             if firstLetters.contains(where: { letter in return letter.uppercased() == firstLetter }) == false {
                 firstLetters.append(firstLetter)
@@ -157,7 +219,7 @@ class MediaProvider {
             var songArray = [MPMediaItem]()
             
             for song in songs {
-                if "\((song.title ?? "").first!)".uppercased() == letter {
+                if indexLetter(song.title) == letter {
                     if letter.isLetter() {
                         songArray.append(song)
                     } else {
@@ -180,12 +242,12 @@ class MediaProvider {
     
     func getAlbums() -> [[String : [MPMediaItemCollection]]] {
         var group = [[String : [MPMediaItemCollection]]]()
-        let albums: [MPMediaItemCollection] = MPMediaQuery.albums().collections ?? []
+        let albums: [MPMediaItemCollection] = playableCollections()
         
         var firstLetters: [String] = []
         
         for album in albums {
-            let firstLetter = "\((album.items.first!.albumTitle ?? "").first!)".uppercased()
+            let firstLetter = indexLetter(album.items.first?.albumTitle)
             
             if firstLetters.contains(where: { letter in return letter.uppercased() == firstLetter }) == false {
                 firstLetters.append(firstLetter)
@@ -202,7 +264,7 @@ class MediaProvider {
             var albumArray = [MPMediaItemCollection]()
             
             for album in albums {
-                if "\((album.items.first!.albumTitle ?? "").first!)".uppercased() == letter {
+                if indexLetter(album.items.first?.albumTitle) == letter {
                     if letter.isLetter() {
                         albumArray.append(album)
                     } else {
@@ -224,7 +286,7 @@ class MediaProvider {
     }
     
     func getAlbums(albumArtist: String) -> [MPMediaItemCollection] {
-        var albums: [MPMediaItemCollection] = MPMediaQuery.albums().collections ?? []
+        var albums = playableCollections()
         
         albums = albums.filter { a in
             return a.items.first?.albumArtist ?? "" == albumArtist
@@ -244,7 +306,7 @@ class MediaProvider {
     
     func getAlbumArtists() -> [[String : [String]]] {
         var group = [[String : [String]]]()
-        let albumCollections: [MPMediaItemCollection] = MPMediaQuery.albums().collections ?? []
+        let albumCollections = playableCollections()
         var albumArtists: [String] = []
         
         for albumCollection in albumCollections {
@@ -257,6 +319,7 @@ class MediaProvider {
             }
         }
         
+        albumArtists.removeAll { $0.isEmpty }
         albumArtists.sort { a, b in
             return a < b
         }

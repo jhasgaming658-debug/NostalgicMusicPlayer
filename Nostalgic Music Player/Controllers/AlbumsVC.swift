@@ -60,7 +60,7 @@ class AlbumsVC: PrototypeVC {
     }
     
     func checkNowPlayingButton() {
-        if appDelegate.activeItem != nil {
+        if Player.shared.item != nil {
             nowPlayingStackView.isHidden = false
             nowPlayingButton.isEnabled = true
         } else {

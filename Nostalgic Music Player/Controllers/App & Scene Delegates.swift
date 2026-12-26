@@ -13,9 +13,6 @@ import AVFoundation
 class AppDelegate: UIResponder, UIApplicationDelegate {
     
     var activeVC: UIViewController!
-    var audioPlayer: AVAudioPlayer!
-    var activeItem: MPMediaItem!
-    var activeAlbum = ([[MPMediaItem]](), (0, 0))
     
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         return true

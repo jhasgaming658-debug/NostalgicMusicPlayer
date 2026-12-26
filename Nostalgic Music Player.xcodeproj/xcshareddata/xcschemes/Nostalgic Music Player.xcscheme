@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.3">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForRunning="YES" buildForArchiving="YES">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="D4853B6A283D3F0F0011764A" BuildableName="Nostalgic Music Player.app" BlueprintName="Nostalgic Music Player" ReferencedContainer="container:Nostalgic Music Player.xcodeproj"/>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+</Scheme>

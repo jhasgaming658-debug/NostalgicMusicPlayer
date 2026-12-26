@@ -42,40 +42,16 @@ class AlbumInfoVC: PrototypeVC {
         checkNowPlayingButton()
     }
     
-    override func viewDidDisappear(_ animated: Bool) {
-        if appDelegate.audioPlayer?.isPlaying == false {
-            appDelegate.activeAlbum = ([], (0, 0))
-        }
-    }
-    
     func getSongs() {
-        items.removeAll()
-        let allSongs = MPMediaQuery.songs().items ?? []
+let songs = (MPMediaQuery.songs().items ?? []).filter { $0.albumPersistentID == thisAlbumId && $0.isPlayableHere }
+        songCount = songs.count
+        totalDuration = songs.reduce(0) { $0 + $1.playbackDuration }
         
-        var songs = [MPMediaItem]()
-        
-        for song in allSongs {
-            if song.albumPersistentID == thisAlbumId {
-                songs.append(song)
-                totalDuration = totalDuration + song.playbackDuration
-                songCount = songCount + 1
-            }
+        // Group by the disc numbers that exist: many files have disc 0 or no disc count
+        let discs = Dictionary(grouping: songs) { max($0.discNumber, 1) }
+        items = discs.keys.sorted().map { disc in
+            discs[disc]!.sorted { $0.albumTrackNumber < $1.albumTrackNumber }
         }
-        
-        for _ in 0 ..< songs.first!.discCount {
-            items.append([])
-        }
-        
-        for song in songs {
-            items[song.discNumber - 1].append(song)
-        }
-        
-        for i in 0 ..< items.count {
-            items[i].sort { a, b in
-                return a.albumTrackNumber < b.albumTrackNumber
-            }
-        }
-        
         discCount = items.count
         
         tableView.reloadData()
@@ -120,7 +96,7 @@ extension AlbumInfoVC: UITableViewDelegate, UITableViewDataSource {
         default:
             let cell = tableView.dequeueReusableCell(withIdentifier: "AlbumSongCell") as! AlbumSongCell
             let song = items[indexPath.section - 1][indexPath.row]
-            cell.durationLabel.text = song.convertToSongItem().getDuration()
+            cell.durationLabel.text = getDuration(value: song.playbackDuration)
             cell.titleLabel.text = song.title
             cell.trackNumber.text = "\(song.albumTrackNumber)"
             return cell
@@ -132,7 +108,7 @@ extension AlbumInfoVC: UITableViewDelegate, UITableViewDataSource {
             return nil
         } else {
             let cell = tableView.dequeueReusableCell(withIdentifier: "CategoryCell") as! CategoryCell
-            cell.labelTitle.text = "Disc \(section)"
+            cell.labelTitle.text = "Disc \(max(items[section - 1].first?.discNumber ?? 1, 1))"
             return cell
         }
     }
@@ -148,15 +124,8 @@ extension AlbumInfoVC: UITableViewDelegate, UITableViewDataSource {
     
     func playSong() {
         generateHapticFeedback()
-        appDelegate.activeItem = items[selectedSection][selectedRow]
-        appDelegate.audioPlayer?.stop()
-        appDelegate.audioPlayer = try! AVAudioPlayer(contentsOf: appDelegate.activeItem.assetURL!)
-        appDelegate.audioPlayer.prepareToPlay()
-        appDelegate.audioPlayer.numberOfLoops = -1
-        appDelegate.audioPlayer.play()
-        checkNowPlayingButton()
-        
-        appDelegate.activeAlbum = (items, (selectedRow, selectedSection))
+        let start = items[..<selectedSection].reduce(0) { $0 + $1.count } + selectedRow
+        Player.shared.play(items.flatMap { $0 }, at: start)
         
         songsVC.checkNowPlayingButton()
         
@@ -188,7 +157,7 @@ extension AlbumInfoVC: UITableViewDelegate, UITableViewDataSource {
     }
     
     func checkNowPlayingButton() {
-        if appDelegate.activeItem != nil {
+        if Player.shared.item != nil {
             nowPlayingButtonView.isHidden = false
             nowPlayingButton.isEnabled = true
         } else {
